@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "LineTracer") (type "KiCad") (uri "${KIPRJMOD}/LineTracer.kicad_sym") (options "") (descr "TCRT5000 reflective sensor"))
+)

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>インターネット物理モデル（試作）</title>
+  <style>
+    :root { --panel: rgba(255,255,255,0.93); --ink: #1d232a; --muted: #5b6672; --accent: #2a6fdb; --seq: #c46a00; --line: #d5dbe1; --bad: #c62828; --ok: #2e7d32; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #e9edf1; color: var(--ink);
+      font-family: system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; font-size: 13px; }
+    #app { position: fixed; inset: 0; }
+    #panel { position: fixed; top: 12px; left: 12px; width: 310px; max-height: calc(100% - 24px); overflow: auto;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
+    h1 { font-size: 15px; margin: 0 0 4px; }
+    h2 { font-size: 12px; margin: 12px 0 2px; color: var(--muted); font-weight: 600; border-top: 1px solid var(--line); padding-top: 8px; }
+    .sub { color: var(--muted); margin: 0 0 8px; line-height: 1.5; }
+    fieldset { border: none; padding: 0; margin: 0; }
+    label { display: block; color: var(--muted); margin: 6px 0 2px; }
+    label.check { display: flex; gap: 5px; align-items: center; color: inherit; }
+    input[type=text], select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+    input[type=range] { width: 100%; margin: 0; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; white-space: nowrap; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 6px 0; font-variant-numeric: tabular-nums; }
+    .stats span:nth-child(even) { text-align: right; font-weight: 600; }
+    .recv div { margin: 3px 0; word-break: break-all; }
+    .recv b { display: inline-block; width: 54px; }
+    .recv small { color: var(--bad); }
+    #log { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; max-height: 170px; overflow: auto; background: #f4f6f8; border-radius: 6px; padding: 6px; margin-top: 6px; }
+    #log .a { color: var(--accent); } #log .s { color: var(--seq); }
+    #log .bad { color: var(--bad); } #log .ok { color: var(--ok); } #log .warn { color: #b26a00; }
+    .label { font-size: 12px; padding: 2px 7px; border-radius: 4px; background: rgba(29,35,42,.82); color: #fff; white-space: nowrap; pointer-events: none; }
+    .label.router { background: rgba(42,111,219,.9); }
+    .label.gate { background: rgba(198,40,40,.88); }
+    .label.ack { background: rgba(46,125,50,.9); font-size: 11px; padding: 1px 5px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; color: var(--muted); margin-top: 6px; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid #999; vertical-align: -1px; margin-right: 2px; }
+    .hint { color: var(--muted); font-size: 11.5px; line-height: 1.45; margin: 4px 0 0; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.12.0/rapier.es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="panel">
+    <h1>インターネット物理モデル（試作）</h1>
+    <p class="sub">文字を白黒のボール（Ø25 mm、0 と 1）に変えて送ります。1パケット＝ボール14個（宛先2・順番号4・データ8）。機械は SolidCraft で設計した形をそのまま物理計算に使っています。</p>
+    <fieldset>
+      <label for="text">送る文字（端末A から）</label>
+      <input id="text" type="text" value="Hello!" maxlength="60" />
+      <label for="dest">宛先</label>
+      <div class="row">
+        <select id="dest"><option value="B">端末B（アドレス 01）</option><option value="C">端末C（アドレス 10）</option></select>
+        <button id="send" class="primary">送信</button>
+      </div>
+    </fieldset>
+
+    <h2>ネットワーク</h2>
+    <label for="liftSpeed">リフトの速さ（＝ルーターの処理能力）: <span id="liftSpeedVal"></span> 回転/秒 ＝ ボール/秒</label>
+    <input id="liftSpeed" type="range" min="0.25" max="1" step="0.25" value="1" />
+    <label for="buffer">混雑とみなす待ち行列: <span id="bufferVal"></span> 個以上</label>
+    <input id="buffer" type="range" min="1" max="6" step="1" value="5" />
+    <label for="loss">回線ノイズによる損失率: <span id="lossVal"></span></label>
+    <input id="loss" type="range" min="0" max="0.5" step="0.05" value="0" />
+    <p class="hint">ルーターはリフトの途中のセンサーで宛先を読みます。そのとき入力レールで待っているボールが多すぎる（混雑）か、ノイズで壊れていれば、緑の振り分けシュートが捨て箱の向きに回り、パケットを丸ごと捨てます。</p>
+
+    <h2>再送（信頼性のある通信）</h2>
+    <label class="check"><input id="reliable" type="checkbox" checked /> 確認応答（ACK）と再送を使う</label>
+    <label for="window">ウィンドウの上限（ACK を待たずに送れる数）: <span id="windowVal"></span> パケット</label>
+    <input id="window" type="range" min="1" max="8" step="1" value="4" />
+    <label for="rto">再送タイムアウト: <span id="rtoVal"></span> 秒</label>
+    <input id="rto" type="range" min="20" max="300" step="5" value="90" />
+    <p class="hint">受信端末はパケットを受け取ると緑の ACK を送り返します。タイムアウトまでに ACK が戻らないパケットは送り直されます。端末A は ACK が届くたびに窓を 1 つ広げ、タイムアウトしたら半分にします（混雑制御）。（ACK の戻り道は簡略化しており、ACK は失われません）</p>
+
+    <h2>表示</h2>
+    <label for="speed">再生速度: <span id="speedVal"></span>×</label>
+    <input id="speed" type="range" min="0.5" max="8" step="0.5" value="2" />
+    <label class="check" style="margin-top:6px"><input id="tint" type="checkbox" checked /> ヘッダーを色で示す</label>
+    <div class="legend">
+      <span><i class="dot" style="background:#f4f4f4"></i><i class="dot" style="background:#151515"></i>データ</span>
+      <span><i class="dot" style="background:#9cc2ff"></i><i class="dot" style="background:#123a8a"></i>宛先</span>
+      <span><i class="dot" style="background:#ffd29c"></i><i class="dot" style="background:#8a4a00"></i>順番号</span>
+    </div>
+
+    <h2>状態</h2>
+    <div class="stats">
+      <span>送信待ちパケット</span><span id="sPending">0</span>
+      <span>ACK 待ち（端末B宛）</span><span id="sInflightB">-</span>
+      <span>ACK 待ち（端末C宛）</span><span id="sInflightC">-</span>
+      <span>送信の窓（混雑制御）／上限</span><span id="sCwnd">-</span>
+      <span>入力レールの待ち行列</span><span id="sBuffer">0</span>
+      <span>捨てられたパケット（混雑／ノイズ）</span><span id="sDrop">0 / 0</span>
+      <span>再送した回数</span><span id="sRetx">0</span>
+      <span>重複して届いた数</span><span id="sDup">0</span>
+      <span>直近の往復時間（RTT）</span><span id="sRtt">-</span>
+      <span>レールから落下</span><span id="sLost">0</span>
+      <span>マガジン＋戻りレール（白／黒）</span><span id="sPool">-</span>
+      <span>捨て箱のボール</span><span id="sBin">0</span>
+      <span>色の仕分け間違い</span><span id="sSortErr">0</span>
+    </div>
+    <div class="row"><button id="reset">リセット</button><button id="returnBin">捨て箱のボールを戻す</button></div>
+    <h2>受信</h2>
+    <div class="recv">
+      <div><b>端末B:</b> <span id="recvB"></span> <small id="waitB"></small></div>
+      <div><b>端末C:</b> <span id="recvC"></span> <small id="waitC"></small></div>
+    </div>
+    <div id="log"></div>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

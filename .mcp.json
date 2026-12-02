@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "kicad": {
+      "command": "node",
+      "args": ["C:\\Users\\mizus\\Develop\\KiCAD-MCP-Server\\dist\\index.js"],
+      "env": {
+        "KICAD_PYTHON": "C:\\Users\\mizus\\Develop\\KiCAD-MCP-Server\\.venv\\Scripts\\python.exe",
+        "PYTHONPATH": "C:\\Users\\mizus\\AppData\\Local\\Programs\\KiCad\\10.0\\bin\\Lib\\site-packages",
+        "KICAD_MCP_TOOLBOXES": "core",
+        "NODE_ENV": "production",
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}
